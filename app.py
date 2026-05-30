@@ -14,7 +14,8 @@ from config import Config
 from extensions import db
 from models import FaceLog
 from utils.face_analyzer import (detect_faces_dnn, analyze_face,
-                                  draw_face_box, frame_to_jpeg)
+                                  draw_face_box, frame_to_jpeg,
+                                  detect_hands, draw_hands)
 from utils.export import export_to_excel, export_to_pdf
 
 
@@ -52,8 +53,9 @@ def _webcam_generator():
     import cv2
     global _cam, _cam_active, _last_faces
 
-    frame_idx = 0
+    frame_idx    = 0
     analyze_every = app.config['WEBCAM_ANALYZE_EVERY']
+    _last_hands: list = []   # cached hand results between analysis frames
 
     while True:
         with _cam_lock:
@@ -69,6 +71,7 @@ def _webcam_generator():
         boxes = detect_faces_dnn(frame)
 
         if frame_idx % analyze_every == 0:
+            # ── Face analysis ──────────────────────────────────────────────
             results = []
             for (x, y, w, h) in boxes:
                 face_crop = frame[y:y+h, x:x+w]
@@ -76,10 +79,12 @@ def _webcam_generator():
                     continue
                 data = analyze_face(face_crop)
                 results.append({'box': (x, y, w, h), 'data': data})
-
             _last_faces = results
 
-            # Save to DB inside app context
+            # ── Hand detection ─────────────────────────────────────────────
+            _last_hands = detect_hands(frame)
+
+            # ── Save faces to DB ───────────────────────────────────────────
             if results:
                 with app.app_context():
                     for r in results:
@@ -94,20 +99,22 @@ def _webcam_generator():
                             db.session.add(log)
                     db.session.commit()
 
-        # Draw boxes from cache
+        # ── Draw face boxes from cache ─────────────────────────────────────
         colors_cycle = [
             (0, 255, 100), (100, 200, 255), (255, 180, 0),
             (200, 100, 255), (0, 200, 200),
         ]
         for i, r in enumerate(_last_faces):
             x, y, w, h = r['box']
-            color = colors_cycle[i % len(colors_cycle)]
-            draw_face_box(frame, x, y, w, h, r['data'], color)
+            draw_face_box(frame, x, y, w, h, r['data'], colors_cycle[i % len(colors_cycle)])
 
-        # Face count overlay
+        # ── Draw hands ─────────────────────────────────────────────────────
+        draw_hands(frame, _last_hands)
+
+        # ── Overlay counters (ASCII only → cv2.putText is fine) ───────────
         import cv2 as cv
-        cv.putText(frame, f'Лиц: {len(boxes)}', (10, 30),
-                   cv.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+        cv.putText(frame, f'Faces: {len(boxes)}   Hands: {len(_last_hands)}',
+                   (10, 30), cv.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
 
         jpeg = frame_to_jpeg(frame)
         yield (b'--frame\r\nContent-Type: image/jpeg\r\n\r\n' + jpeg + b'\r\n')
@@ -264,7 +271,7 @@ def analyze_photo():
     if faces_result:
         db.session.commit()
 
-    # Return annotated image path
+    # ── Draw faces ──────────────────────────────────────────────────────────
     colors_cycle = [
         (0, 255, 100), (100, 200, 255), (255, 180, 0),
         (200, 100, 255), (0, 200, 200),
@@ -273,6 +280,14 @@ def analyze_photo():
         x, y, w, h = r['box']
         draw_face_box(frame, x, y, w, h, r, colors_cycle[i % len(colors_cycle)])
 
+    # ── Detect & draw hands ─────────────────────────────────────────────────
+    hands_result = detect_hands(frame)
+    draw_hands(frame, hands_result)
+    hands_info = [
+        {'handedness': h['handedness'], 'fingers': h['fingers']}
+        for h in hands_result
+    ]
+
     annotated_name = f'annotated_{fname}'
     cv2.imwrite(os.path.join(app.config['UPLOAD_FOLDER'], annotated_name), frame)
 
@@ -280,6 +295,8 @@ def analyze_photo():
         'ok': True,
         'faces': faces_result,
         'count': len(faces_result),
+        'hands': hands_info,
+        'hands_count': len(hands_info),
         'annotated': f'/static/uploads/{annotated_name}',
     })
 

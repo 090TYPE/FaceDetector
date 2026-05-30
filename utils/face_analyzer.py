@@ -359,3 +359,158 @@ def frame_to_jpeg(frame: np.ndarray) -> bytes:
     """Encode OpenCV frame to JPEG bytes."""
     _, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
     return buf.tobytes()
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  HAND DETECTION  (MediaPipe Hands)
+# ══════════════════════════════════════════════════════════════════════════════
+
+_mp_available: bool | None = None   # None = not checked yet
+_mp_hands_mod  = None
+_mp_draw_mod   = None
+_hands_detector = None
+
+
+def _ensure_mediapipe() -> bool:
+    """Lazy-init MediaPipe Hands. Returns True if available."""
+    global _mp_available, _mp_hands_mod, _mp_draw_mod, _hands_detector
+    if _mp_available is not None:
+        return _mp_available
+    try:
+        import mediapipe as mp
+        _mp_hands_mod  = mp.solutions.hands
+        _mp_draw_mod   = mp.solutions.drawing_utils
+        _hands_detector = _mp_hands_mod.Hands(
+            static_image_mode=False,
+            max_num_hands=4,
+            model_complexity=0,          # 0 = fast, 1 = accurate
+            min_detection_confidence=0.65,
+            min_tracking_confidence=0.5,
+        )
+        _mp_available = True
+        print('[FaceDetector] ✓ MediaPipe Hands готов', flush=True)
+    except ImportError:
+        _mp_available = False
+        print('[FaceDetector] MediaPipe не установлен. '
+              'Выполните: .\\venv\\Scripts\\pip install mediapipe', flush=True)
+    except Exception as exc:
+        _mp_available = False
+        print(f'[FaceDetector] MediaPipe ошибка инициализации: {exc}', flush=True)
+    return _mp_available
+
+
+def _count_fingers(landmarks) -> int:
+    """
+    Count raised fingers (0-5).
+    Fingertip landmarks: 4(thumb), 8, 12, 16, 20.
+    PIP landmarks:       3(thumb), 6, 10, 14, 18.
+    """
+    lm = landmarks.landmark
+    # Four fingers: tip.y < pip.y  →  finger is up
+    tips = [8, 12, 16, 20]
+    pips = [6, 10, 14, 18]
+    count = sum(1 for t, p in zip(tips, pips) if lm[t].y < lm[p].y)
+    # Thumb: horizontal distance between tip (4) and IP joint (3)
+    if abs(lm[4].x - lm[3].x) > 0.04:
+        count += 1
+    return count
+
+
+def detect_hands(frame: np.ndarray) -> list[dict]:
+    """
+    Detect hands in a BGR frame.
+
+    Returns a list of dicts:
+        {
+          'box':        (x, y, w, h),
+          'handedness': 'Правая' | 'Левая',
+          'fingers':    int,          # 0-5
+          'landmarks':  mp.Landmarks  # for drawing
+        }
+    Returns [] if MediaPipe is unavailable or no hands found.
+    """
+    if not _ensure_mediapipe():
+        return []
+
+    h, w = frame.shape[:2]
+    rgb     = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    results = _hands_detector.process(rgb)
+
+    if not results.multi_hand_landmarks:
+        return []
+
+    hands = []
+    for i, lm_set in enumerate(results.multi_hand_landmarks):
+        # Bounding box from all 21 landmarks
+        xs = [p.x * w for p in lm_set.landmark]
+        ys = [p.y * h for p in lm_set.landmark]
+        pad = 18
+        x1 = max(0, int(min(xs)) - pad)
+        y1 = max(0, int(min(ys)) - pad)
+        x2 = min(w, int(max(xs)) + pad)
+        y2 = min(h, int(max(ys)) + pad)
+
+        # Left / Right from MediaPipe classification
+        side = 'Правая'
+        if results.multi_handedness and i < len(results.multi_handedness):
+            label = results.multi_handedness[i].classification[0].label
+            side  = 'Правая' if label == 'Right' else 'Левая'
+
+        hands.append({
+            'box':        (x1, y1, x2 - x1, y2 - y1),
+            'handedness': side,
+            'fingers':    _count_fingers(lm_set),
+            'landmarks':  lm_set,
+        })
+    return hands
+
+
+# Hand box color in BGR
+_HAND_BGR = (0, 165, 255)   # orange
+
+
+def draw_hands(frame: np.ndarray, hands: list[dict]) -> np.ndarray:
+    """
+    Draw hand skeletons (MediaPipe), bounding boxes, and Cyrillic labels.
+    Must be called AFTER draw_face_box so Pillow conversion is reused.
+    """
+    if not hands or not _mp_draw_mod:
+        return frame
+
+    # 1. Draw 21-point skeleton with OpenCV (no Cyrillic needed here)
+    conn_spec = _mp_draw_mod.DrawingSpec(
+        color=(150, 0, 255), thickness=2)
+    lm_spec   = _mp_draw_mod.DrawingSpec(
+        color=(0, 220, 255), thickness=2, circle_radius=3)
+    for hand in hands:
+        _mp_draw_mod.draw_landmarks(
+            frame, hand['landmarks'],
+            _mp_hands_mod.HAND_CONNECTIONS,
+            lm_spec, conn_spec,
+        )
+
+    # 2. Bounding boxes + Cyrillic labels via Pillow
+    from PIL import Image, ImageDraw
+    rgb  = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    pil  = Image.fromarray(rgb)
+    draw = ImageDraw.Draw(pil)
+    font = _get_pil_font(15)
+
+    R, G, B = 255, 165, 0   # orange in RGB
+
+    for hand in hands:
+        x, y, w, h = hand['box']
+        draw.rectangle([x, y, x + w, y + h], outline=(R, G, B), width=2)
+
+        lines = [
+            f"Рука: {hand['handedness']}",
+            f"Пальцев: {hand['fingers']}",
+        ]
+        for i, line in enumerate(lines):
+            y_pos = y - 8 - i * 18
+            if y_pos > 2:
+                draw.text((x + 1, y_pos + 1), line, font=font, fill=(0, 0, 0))
+                draw.text((x, y_pos),           line, font=font, fill=(R, G, B))
+
+    frame[:] = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
+    return frame

@@ -93,16 +93,26 @@ function analyzePhoto() {
 
       document.getElementById('annotated-img').src = data.annotated;
       document.getElementById('result-summary').innerHTML =
-        `<strong>Найдено лиц: ${data.count}</strong>`;
+        `<strong>Найдено лиц: ${data.count}</strong>` +
+        (data.hands_count ? `&nbsp;&nbsp;·&nbsp;&nbsp;<strong>Рук: ${data.hands_count}</strong>` : '');
 
-      document.getElementById('faces-list').innerHTML = data.faces.map((f, i) => `
+      const facesHTML = data.faces.map((f, i) => `
         <div class="face-result-row">
-          <span class="face-num">#${i+1}</span>
-          <span>Возраст: <strong>${f.age}</strong></span>
-          <span>Пол: <strong>${f.gender}</strong></span>
-          <span>Эмоция: <span class="emotion-badge ${(f.emotion||'').toLowerCase()}">${f.emotion}</span></span>
+          <span class="face-num">👤 #${i+1}</span>
+          <span>Возраст: <strong>${f.age ?? '?'}</strong></span>
+          <span>Пол: <strong>${f.gender ?? '?'}</strong></span>
+          <span>Эмоция: <span class="emotion-badge ${(f.emotion||'').toLowerCase()}">${f.emotion ?? '?'}</span></span>
           <span>Маска: <strong>${f.mask ? 'Да' : 'Нет'}</strong></span>
         </div>`).join('');
+
+      const handsHTML = (data.hands || []).map((h, i) => `
+        <div class="face-result-row" style="border-color:#f59e0b33;">
+          <span class="face-num" style="color:#f59e0b;">✋ #${i+1}</span>
+          <span>Рука: <strong>${h.handedness}</strong></span>
+          <span>Пальцев: <strong>${h.fingers}</strong></span>
+        </div>`).join('');
+
+      document.getElementById('faces-list').innerHTML = facesHTML + handsHTML;
 
       document.getElementById('results-card').style.display = 'block';
       document.getElementById('analyze-bar').style.display = 'flex';
