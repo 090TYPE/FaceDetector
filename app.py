@@ -2,7 +2,7 @@ import os
 import threading
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from flask import (Flask, render_template, request, jsonify,
                    Response, send_file, abort)
 from sqlalchemy import func
@@ -103,7 +103,7 @@ def _webcam_generator():
 def index():
     total = FaceLog.query.count()
     today = FaceLog.query.filter(
-        FaceLog.timestamp >= datetime.utcnow().replace(hour=0, minute=0, second=0)
+        FaceLog.timestamp >= datetime.now(timezone.utc).replace(hour=0, minute=0, second=0)
     ).count()
     last = FaceLog.query.order_by(FaceLog.timestamp.desc()).first()
     avg_age = db.session.query(func.avg(FaceLog.age)).scalar()
@@ -146,6 +146,11 @@ def statistics():
 @app.route('/about')
 def about():
     return render_template('about.html')
+
+
+@app.route('/settings')
+def settings():
+    return render_template('about.html')  # placeholder
 
 
 # ── API ────────────────────────────────────────────────────────────────────────
@@ -331,11 +336,11 @@ def api_faces():
 def api_statistics():
     period = request.args.get('period', 'today')
     if period == 'today':
-        since = datetime.utcnow().replace(hour=0, minute=0, second=0)
+        since = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0)
     elif period == 'week':
-        since = datetime.utcnow() - timedelta(days=7)
+        since = datetime.now(timezone.utc) - timedelta(days=7)
     elif period == 'month':
-        since = datetime.utcnow() - timedelta(days=30)
+        since = datetime.now(timezone.utc) - timedelta(days=30)
     else:
         since = datetime(2000, 1, 1)
 

@@ -1,11 +1,9 @@
 """
-Face analysis without TensorFlow/DeepFace.
+Face analysis — OpenCV DNN (face detection) + Caffe/ONNX (age/gender/emotion).
+No TensorFlow dependency. Compatible with Python 3.14.
 
-Models used (auto-downloaded on first run):
-  - Face detection : OpenCV DNN  (res10_300x300 Caffe, ~10 MB)
-  - Age estimation : Levi-Hassner Caffe net (~30 MB)
-  - Gender         : Levi-Hassner Caffe net (~28 MB)
-  - Emotion        : FER+ ONNX model from ONNX model zoo (~33 MB)
+Models auto-downloaded on first run into models_cv/.
+If automatic download fails, run setup_models.py for manual instructions.
 """
 
 import os
@@ -21,121 +19,190 @@ MODELS_DIR = os.path.normpath(
 )
 os.makedirs(MODELS_DIR, exist_ok=True)
 
-# ── Download registry ──────────────────────────────────────────────────────────
-_URLS = {
-    # Face detector
-    'deploy.prototxt': (
+# ── Download registry (multiple mirrors per file) ──────────────────────────────
+# Each entry is a list of URLs tried in order until one succeeds.
+_URLS: dict[str, list[str]] = {
+    # ── Face detector (ResNet SSD, reliable OpenCV mirror) ─────────────────────
+    'deploy.prototxt': [
         'https://raw.githubusercontent.com/opencv/opencv/master'
-        '/samples/dnn/face_detector/deploy.prototxt'
-    ),
-    'res10_300x300_ssd_iter_140000.caffemodel': (
+        '/samples/dnn/face_detector/deploy.prototxt',
+    ],
+    'res10_300x300_ssd_iter_140000.caffemodel': [
         'https://github.com/opencv/opencv_3rdparty/raw/'
         'dnn_samples_face_detector_20170830/'
-        'res10_300x300_ssd_iter_140000.caffemodel'
-    ),
-    # Age (Levi-Hassner)
-    'age_deploy.prototxt': (
+        'res10_300x300_ssd_iter_140000.caffemodel',
+    ],
+
+    # ── Age (Levi-Hassner 2015) ────────────────────────────────────────────────
+    'age_deploy.prototxt': [
         'https://raw.githubusercontent.com/spmallick/learnopencv/'
-        'master/AgeGender/age_deploy.prototxt'
-    ),
-    'age_net.caffemodel': (
-        'https://media.githubusercontent.com/media/spmallick/learnopencv/'
-        'master/AgeGender/age_net.caffemodel'
-    ),
-    # Gender (Levi-Hassner)
-    'gender_deploy.prototxt': (
+        'master/AgeGender/age_deploy.prototxt',
+        'https://raw.githubusercontent.com/smahesh29/Gender-and-Age-Detection/'
+        'master/age_deploy.prototxt',
+    ],
+    'age_net.caffemodel': [
+        # smahesh29 repo stores the file directly (no LFS)
+        'https://github.com/smahesh29/Gender-and-Age-Detection/'
+        'raw/master/age_net.caffemodel',
+        # GitHub raw with LFS redirect
+        'https://github.com/spmallick/learnopencv/'
+        'raw/master/AgeGender/age_net.caffemodel',
+    ],
+
+    # ── Gender (Levi-Hassner 2015) ────────────────────────────────────────────
+    'gender_deploy.prototxt': [
         'https://raw.githubusercontent.com/spmallick/learnopencv/'
-        'master/AgeGender/gender_deploy.prototxt'
-    ),
-    'gender_net.caffemodel': (
-        'https://media.githubusercontent.com/media/spmallick/learnopencv/'
-        'master/AgeGender/gender_net.caffemodel'
-    ),
-    # Emotion — FER+ ONNX (8-class)
-    'emotion-ferplus-8.onnx': (
-        'https://media.githubusercontent.com/media/onnx/models/'
-        'main/validated/vision/body_analysis/emotion_ferplus/'
-        'model/emotion-ferplus-8.onnx'
-    ),
+        'master/AgeGender/gender_deploy.prototxt',
+        'https://raw.githubusercontent.com/smahesh29/Gender-and-Age-Detection/'
+        'master/gender_deploy.prototxt',
+    ],
+    'gender_net.caffemodel': [
+        'https://github.com/smahesh29/Gender-and-Age-Detection/'
+        'raw/master/gender_net.caffemodel',
+        'https://github.com/spmallick/learnopencv/'
+        'raw/master/AgeGender/gender_net.caffemodel',
+    ],
+
+    # ── Emotion — FER+ ONNX (8-class) ─────────────────────────────────────────
+    'emotion-ferplus-8.onnx': [
+        'https://github.com/onnx/models/raw/main/validated/'
+        'vision/body_analysis/emotion_ferplus/model/emotion-ferplus-8.onnx',
+        'https://media.githubusercontent.com/media/onnx/models/main/validated/'
+        'vision/body_analysis/emotion_ferplus/model/emotion-ferplus-8.onnx',
+    ],
+}
+
+# Minimum acceptable file sizes (bytes) to verify a real download
+_MIN_SIZE = {
+    'deploy.prototxt': 1_000,
+    'res10_300x300_ssd_iter_140000.caffemodel': 5_000_000,
+    'age_deploy.prototxt': 1_000,
+    'age_net.caffemodel': 20_000_000,
+    'gender_deploy.prototxt': 1_000,
+    'gender_net.caffemodel': 20_000_000,
+    'emotion-ferplus-8.onnx': 10_000_000,
 }
 
 
-def _download(filename: str) -> str:
-    """Return local path; download if missing or empty."""
+def _download(filename: str) -> str | None:
+    """
+    Return local path to model file; try each mirror URL until one succeeds.
+    Returns None if all mirrors fail (system runs in degraded mode).
+    """
     path = os.path.join(MODELS_DIR, filename)
-    if os.path.exists(path) and os.path.getsize(path) > 4096:
-        return path
-    url = _URLS[filename]
-    print(f'  [FaceDetector] Загрузка {filename} ...', flush=True)
-    try:
-        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-        with urllib.request.urlopen(req, timeout=120) as resp, \
-                open(path, 'wb') as out:
-            out.write(resp.read())
-        print(f'  [FaceDetector] ✓ {filename}', flush=True)
-    except Exception as exc:
-        print(f'  [FaceDetector] ✗ не удалось загрузить {filename}: {exc}')
-        if os.path.exists(path):
+    min_sz = _MIN_SIZE.get(filename, 1_000)
+
+    if os.path.exists(path) and os.path.getsize(path) >= min_sz:
+        return path  # already cached
+
+    urls = _URLS.get(filename, [])
+    for url in urls:
+        print(f'  [FaceDetector] Загрузка {filename} ...', flush=True)
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+                    'Accept': '*/*',
+                },
+            )
+            with urllib.request.urlopen(req, timeout=180) as resp, \
+                    open(path, 'wb') as out:
+                out.write(resp.read())
+
+            if os.path.exists(path) and os.path.getsize(path) >= min_sz:
+                print(f'  [FaceDetector] ✓ {filename}', flush=True)
+                return path
+
+            # File too small → pointer file / redirect failed → remove & try next
+            print(f'  [FaceDetector] ✗ {filename}: слишком маленький файл '
+                  f'({os.path.getsize(path)} байт), пробую следующее зеркало')
             os.remove(path)
-        raise
-    return path
+
+        except Exception as exc:
+            print(f'  [FaceDetector] ✗ {filename} [{url[:60]}...]: {exc}')
+            if os.path.exists(path):
+                os.remove(path)
+
+    # All mirrors failed
+    print(
+        f'\n  [FaceDetector] ⚠ НЕ УДАЛОСЬ загрузить {filename}.\n'
+        f'  Запустите: .\\venv\\Scripts\\python setup_models.py\n'
+        f'  для инструкций по ручной загрузке.\n',
+        flush=True,
+    )
+    return None
 
 
 # ── Lazy-loaded networks ───────────────────────────────────────────────────────
 _face_net    = None
 _age_net     = None
 _gender_net  = None
-_emotion_ses = None   # ONNX Runtime session
+_emotion_ses = None
+_models_ok   = {'age': None, 'gender': None, 'emotion': None}  # None=未知, True/False
 
 
 def _face_net_():
     global _face_net
     if _face_net is None:
-        _face_net = cv2.dnn.readNetFromCaffe(
-            _download('deploy.prototxt'),
-            _download('res10_300x300_ssd_iter_140000.caffemodel'),
-        )
+        proto = _download('deploy.prototxt')
+        model = _download('res10_300x300_ssd_iter_140000.caffemodel')
+        if proto and model:
+            _face_net = cv2.dnn.readNetFromCaffe(proto, model)
     return _face_net
 
 
 def _age_net_():
-    global _age_net
+    global _age_net, _models_ok
+    if _models_ok['age'] is False:
+        return None
     if _age_net is None:
-        _age_net = cv2.dnn.readNetFromCaffe(
-            _download('age_deploy.prototxt'),
-            _download('age_net.caffemodel'),
-        )
+        proto = _download('age_deploy.prototxt')
+        model = _download('age_net.caffemodel')
+        if proto and model:
+            _age_net = cv2.dnn.readNetFromCaffe(proto, model)
+            _models_ok['age'] = True
+        else:
+            _models_ok['age'] = False
     return _age_net
 
 
 def _gender_net_():
-    global _gender_net
+    global _gender_net, _models_ok
+    if _models_ok['gender'] is False:
+        return None
     if _gender_net is None:
-        _gender_net = cv2.dnn.readNetFromCaffe(
-            _download('gender_deploy.prototxt'),
-            _download('gender_net.caffemodel'),
-        )
+        proto = _download('gender_deploy.prototxt')
+        model = _download('gender_net.caffemodel')
+        if proto and model:
+            _gender_net = cv2.dnn.readNetFromCaffe(proto, model)
+            _models_ok['gender'] = True
+        else:
+            _models_ok['gender'] = False
     return _gender_net
 
 
 def _emotion_ses_():
-    global _emotion_ses
+    global _emotion_ses, _models_ok
+    if _models_ok['emotion'] is False:
+        return None
     if _emotion_ses is None:
         import onnxruntime as ort
         path = _download('emotion-ferplus-8.onnx')
-        _emotion_ses = ort.InferenceSession(
-            path, providers=['CPUExecutionProvider']
-        )
+        if path:
+            _emotion_ses = ort.InferenceSession(
+                path, providers=['CPUExecutionProvider']
+            )
+            _models_ok['emotion'] = True
+        else:
+            _models_ok['emotion'] = False
     return _emotion_ses
 
 
 # ── Constants ──────────────────────────────────────────────────────────────────
 _MODEL_MEAN = (78.4263377603, 87.7689143744, 114.895847746)
-
-# Levi-Hassner age bucket midpoints
-_AGE_MEANS = [1, 5, 10, 18, 28, 40, 50, 70]
-
-# FER+ 8 outputs: neutral, happiness, surprise, sadness, anger, disgust, fear, contempt
+_AGE_MEANS  = [1, 5, 10, 18, 28, 40, 50, 70]      # midpoints of age buckets
+# FER+ outputs: neutral, happiness, surprise, sadness, anger, disgust, fear, contempt
 _FER_LABELS = ['Neutral', 'Happy', 'Surprise', 'Sad', 'Angry', 'Disgust', 'Fear', 'Neutral']
 
 
@@ -144,6 +211,8 @@ _FER_LABELS = ['Neutral', 'Happy', 'Surprise', 'Sad', 'Angry', 'Disgust', 'Fear'
 def detect_faces_dnn(frame: np.ndarray) -> list[tuple[int, int, int, int]]:
     """Return list of (x, y, w, h) bounding boxes (confidence > 0.5)."""
     net = _face_net_()
+    if net is None:
+        return []
     h, w = frame.shape[:2]
     blob = cv2.dnn.blobFromImage(
         cv2.resize(frame, (300, 300)), 1.0, (300, 300), (104.0, 177.0, 123.0)
@@ -170,38 +239,42 @@ def _blob227(face_img: np.ndarray) -> np.ndarray:
     )
 
 
-def _predict_age(face_img: np.ndarray) -> int:
+def _predict_age(face_img: np.ndarray) -> int | None:
     net = _age_net_()
+    if net is None:
+        return None
     net.setInput(_blob227(face_img))
     preds = net.forward()[0]
     return int(_AGE_MEANS[int(preds.argmax())])
 
 
-def _predict_gender(face_img: np.ndarray) -> str:
+def _predict_gender(face_img: np.ndarray) -> str | None:
     net = _gender_net_()
+    if net is None:
+        return None
     net.setInput(_blob227(face_img))
     preds = net.forward()[0]
     return 'Мужской' if int(preds.argmax()) == 0 else 'Женский'
 
 
-def _predict_emotion(face_img: np.ndarray) -> str:
-    try:
-        sess = _emotion_ses_()
-        gray   = cv2.cvtColor(face_img, cv2.COLOR_BGR2GRAY)
-        resized = cv2.resize(gray, (64, 64)).astype(np.float32)
-        blob   = resized.reshape(1, 1, 64, 64)
-        name   = sess.get_inputs()[0].name
-        preds  = sess.run(None, {name: blob})[0]
-        idx    = int(preds[0].argmax())
-        return _FER_LABELS[min(idx, len(_FER_LABELS) - 1)]
-    except Exception:
-        return 'Neutral'
+def _predict_emotion(face_img: np.ndarray) -> str | None:
+    sess = _emotion_ses_()
+    if sess is None:
+        return None
+    gray    = cv2.cvtColor(face_img, cv2.COLOR_BGR2GRAY)
+    resized = cv2.resize(gray, (64, 64)).astype(np.float32)
+    blob    = resized.reshape(1, 1, 64, 64)
+    name    = sess.get_inputs()[0].name
+    preds   = sess.run(None, {name: blob})[0]
+    idx     = int(preds[0].argmax())
+    return _FER_LABELS[min(idx, len(_FER_LABELS) - 1)]
 
 
 def analyze_face(face_img: np.ndarray) -> dict | None:
     """
     Analyse a single cropped face.
-    Returns {'age': int, 'gender': str, 'emotion': str} or None on failure.
+    Returns {'age': int|None, 'gender': str|None, 'emotion': str|None}
+    or None if the crop is invalid.
     """
     if face_img is None or face_img.size == 0:
         return None
@@ -226,9 +299,9 @@ def draw_face_box(
     cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
     if data:
         lines = [
-            data.get('emotion', ''),
-            f"Возраст: {data.get('age', '?')}",
-            f"Пол: {data.get('gender', '?')}",
+            data.get('emotion') or '',
+            f"Возраст: {data.get('age') or '?'}",
+            f"Пол: {data.get('gender') or '?'}",
             'Маска: Нет',
         ]
         for i, line in enumerate(lines):
