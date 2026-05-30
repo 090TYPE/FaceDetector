@@ -1,3 +1,4 @@
+import json
 import os
 import threading
 import time
@@ -5,7 +6,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from flask import (Flask, render_template, request, jsonify,
                    Response, send_file, abort)
+from flask.json.provider import DefaultJSONProvider
 from sqlalchemy import func
+import numpy as np
 
 from config import Config
 from extensions import db
@@ -14,7 +17,22 @@ from utils.face_analyzer import (detect_faces_dnn, analyze_face,
                                   draw_face_box, frame_to_jpeg)
 from utils.export import export_to_excel, export_to_pdf
 
+
+# ── Custom JSON provider: handles numpy int64/float32 etc. ────────────────────
+class NumpyJSONProvider(DefaultJSONProvider):
+    def default(self, obj):
+        if isinstance(obj, np.integer):
+            return int(obj)
+        if isinstance(obj, np.floating):
+            return float(obj)
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        return super().default(obj)
+
+
 app = Flask(__name__)
+app.json_provider_class = NumpyJSONProvider
+app.json = NumpyJSONProvider(app)
 app.config.from_object(Config)
 db.init_app(app)
 
@@ -230,8 +248,8 @@ def analyze_photo():
         data = analyze_face(face_crop)
         if data:
             faces_result.append({
-                'box': [x, y, w, h],
-                'age': data['age'],
+                'box': [int(x), int(y), int(w), int(h)],
+                'age': int(data['age']) if data['age'] is not None else None,
                 'gender': data['gender'],
                 'emotion': data['emotion'],
                 'mask': False,
@@ -303,8 +321,10 @@ def analyze_video():
             data = analyze_face(face_crop)
             if data:
                 total_faces += 1
-                emotions[data['emotion']] = emotions.get(data['emotion'], 0) + 1
-                genders[data['gender']] = genders.get(data['gender'], 0) + 1
+                emo = data['emotion'] or 'Unknown'
+                gen = data['gender'] or 'Unknown'
+                emotions[emo] = emotions.get(emo, 0) + 1
+                genders[gen] = genders.get(gen, 0) + 1
                 log = FaceLog(
                     age=data['age'], gender=data['gender'],
                     emotion=data['emotion'], mask=False,
