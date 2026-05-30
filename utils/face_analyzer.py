@@ -362,167 +362,141 @@ def frame_to_jpeg(frame: np.ndarray) -> bytes:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  HAND DETECTION  (MediaPipe Hands)
+#  HAND DETECTION  (MediaPipe Tasks API — v0.10+, no mp.solutions)
 # ══════════════════════════════════════════════════════════════════════════════
 
-_mp_available: bool | None = None   # None = not checked yet
-_mp_hands_mod  = None
-_mp_draw_mod   = None
-_hands_detector = None
+# Register hand_landmarker.task in the download registry
+_HAND_MODEL = 'hand_landmarker.task'
+_URLS[_HAND_MODEL] = [
+    'https://storage.googleapis.com/mediapipe-models/hand_landmarker/'
+    'hand_landmarker/float16/latest/hand_landmarker.task'
+]
+_MIN_SIZE[_HAND_MODEL] = 20_000_000   # ~25 MB
+
+# Skeleton connections (pairs of landmark indices)
+_HAND_CONNECTIONS = [
+    (0,1),(1,2),(2,3),(3,4),           # Thumb
+    (0,5),(5,6),(6,7),(7,8),           # Index
+    (5,9),(9,10),(10,11),(11,12),      # Middle
+    (9,13),(13,14),(14,15),(15,16),    # Ring
+    (13,17),(17,18),(18,19),(19,20),   # Pinky
+    (0,17),(5,9),(9,13),(13,17),       # Palm
+]
+
+_hl_detector = None   # mp.tasks.vision.HandLandmarker (IMAGE mode)
 
 
-def _ensure_mediapipe() -> bool:
-    """Lazy-init MediaPipe Hands. Returns True if available."""
-    global _mp_available, _mp_hands_mod, _mp_draw_mod, _hands_detector
-    if _mp_available is not None:
-        return _mp_available
+def _get_hand_landmarker():
+    """Lazy-load HandLandmarker (downloads model on first call)."""
+    global _hl_detector
+    if _hl_detector is not None:
+        return _hl_detector
+    model_path = _download(_HAND_MODEL)
+    if model_path is None:
+        return None
     try:
         import mediapipe as mp
-        _mp_hands_mod  = mp.solutions.hands
-        _mp_draw_mod   = mp.solutions.drawing_utils
-        _hands_detector = _mp_hands_mod.Hands(
-            static_image_mode=False,
-            max_num_hands=4,
-            model_complexity=1,          # 1 = accurate
-            min_detection_confidence=0.4,
+        base_opts = mp.tasks.BaseOptions(model_asset_path=model_path)
+        opts = mp.tasks.vision.HandLandmarkerOptions(
+            base_options=base_opts,
+            running_mode=mp.tasks.vision.RunningMode.IMAGE,
+            num_hands=4,
+            min_hand_detection_confidence=0.3,
+            min_hand_presence_confidence=0.3,
             min_tracking_confidence=0.3,
         )
-        _mp_available = True
-        print('[FaceDetector] ✓ MediaPipe Hands готов', flush=True)
-    except ImportError:
-        _mp_available = False
-        print('[FaceDetector] MediaPipe не установлен. '
-              'Выполните: .\\venv\\Scripts\\pip install mediapipe', flush=True)
+        _hl_detector = mp.tasks.vision.HandLandmarker.create_from_options(opts)
+        print('[FaceDetector] ✓ HandLandmarker (Tasks API) готов', flush=True)
     except Exception as exc:
-        _mp_available = False
-        print(f'[FaceDetector] MediaPipe ошибка инициализации: {exc}', flush=True)
-    return _mp_available
+        print(f'[FaceDetector] HandLandmarker ошибка: {exc}', flush=True)
+        _hl_detector = None
+    return _hl_detector
 
 
 def _count_fingers(landmarks) -> int:
-    """
-    Count raised fingers (0-5).
-    Fingertip landmarks: 4(thumb), 8, 12, 16, 20.
-    PIP landmarks:       3(thumb), 6, 10, 14, 18.
-    """
-    lm = landmarks.landmark
-    # Four fingers: tip.y < pip.y  →  finger is up
+    """Count raised fingers (0-5) from a list of NormalizedLandmark."""
     tips = [8, 12, 16, 20]
     pips = [6, 10, 14, 18]
-    count = sum(1 for t, p in zip(tips, pips) if lm[t].y < lm[p].y)
-    # Thumb: horizontal distance between tip (4) and IP joint (3)
-    if abs(lm[4].x - lm[3].x) > 0.04:
+    count = sum(1 for t, p in zip(tips, pips) if landmarks[t].y < landmarks[p].y)
+    if abs(landmarks[4].x - landmarks[3].x) > 0.04:
         count += 1
     return count
 
 
-def detect_hands(frame: np.ndarray) -> list[dict]:
-    """
-    Detect hands in a BGR frame.
-
-    Returns a list of dicts:
-        {
-          'box':        (x, y, w, h),
-          'handedness': 'Правая' | 'Левая',
-          'fingers':    int,          # 0-5
-          'landmarks':  mp.Landmarks  # for drawing
-        }
-    Returns [] if MediaPipe is unavailable or no hands found.
-    """
-    if not _ensure_mediapipe():
-        return []
-
-    h, w = frame.shape[:2]
-    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    rgb = np.ascontiguousarray(rgb)
-    rgb.flags.writeable = False          # MediaPipe рекомендует read-only
-    results = _hands_detector.process(rgb)
-    rgb.flags.writeable = True
-
-    return _parse_mp_results(results, h, w)
-
-
-def _parse_mp_results(results, h: int, w: int) -> list[dict]:
-    """Convert MediaPipe results → list of hand dicts (shared helper)."""
-    if not results.multi_hand_landmarks:
+def _hl_result_to_dicts(result, h: int, w: int) -> list[dict]:
+    """Convert HandLandmarker detection result → list of hand dicts."""
+    if not result or not result.hand_landmarks:
         return []
     hands = []
-    for i, lm_set in enumerate(results.multi_hand_landmarks):
-        xs = [p.x * w for p in lm_set.landmark]
-        ys = [p.y * h for p in lm_set.landmark]
+    for i, lm_list in enumerate(result.hand_landmarks):
+        xs = [lm.x * w for lm in lm_list]
+        ys = [lm.y * h for lm in lm_list]
         pad = 18
         x1 = max(0, int(min(xs)) - pad)
         y1 = max(0, int(min(ys)) - pad)
         x2 = min(w, int(max(xs)) + pad)
         y2 = min(h, int(max(ys)) + pad)
+
         side = 'Правая'
-        if results.multi_handedness and i < len(results.multi_handedness):
-            label = results.multi_handedness[i].classification[0].label
-            side  = 'Правая' if label == 'Right' else 'Левая'
+        if result.handedness and i < len(result.handedness):
+            cat = result.handedness[i][0].category_name
+            side = 'Правая' if cat == 'Right' else 'Левая'
+
         hands.append({
-            'box':        (x1, y1, x2 - x1, y2 - y1),
-            'handedness': side,
-            'fingers':    _count_fingers(lm_set),
-            'landmarks':  lm_set,
+            'box':          (x1, y1, x2 - x1, y2 - y1),
+            'handedness':   side,
+            'fingers':      _count_fingers(lm_list),
+            'landmarks_px': [(int(lm.x * w), int(lm.y * h)) for lm in lm_list],
         })
     return hands
 
 
-def detect_hands_photo(frame: np.ndarray) -> list[dict]:
+def _bgr_to_mp_image(frame: np.ndarray):
+    """Convert BGR numpy frame → mediapipe.Image (SRGB)."""
+    import mediapipe as mp
+    rgb = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    return mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+
+
+def detect_hands(frame: np.ndarray) -> list[dict]:
     """
-    Hand detection for a SINGLE STATIC IMAGE.
-    Uses static_image_mode=True — required for reliable single-frame detection.
-    Creates a fresh MediaPipe context each call (correct MediaPipe usage for photos).
+    Detect hands in a BGR frame (webcam or photo).
+    Uses MediaPipe Tasks HandLandmarker (IMAGE mode).
+    Returns [] if model unavailable or no hands found.
     """
+    det = _get_hand_landmarker()
+    if det is None:
+        return []
     try:
-        import mediapipe as mp
         h, w = frame.shape[:2]
-        rgb = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-
-        # Use context manager — static_image_mode=True, very low threshold
-        with mp.solutions.hands.Hands(
-            static_image_mode=True,
-            max_num_hands=4,
-            model_complexity=1,
-            min_detection_confidence=0.3,
-        ) as detector:
-            rgb.flags.writeable = False
-            results = detector.process(rgb)
-            rgb.flags.writeable = True
-
-        return _parse_mp_results(results, h, w)
-
-    except ImportError:
-        print('[FaceDetector] MediaPipe не установлен', flush=True)
-        return []
+        result = det.detect(_bgr_to_mp_image(frame))
+        return _hl_result_to_dicts(result, h, w)
     except Exception as exc:
-        print(f'  [detect_hands_photo] ошибка: {exc}', flush=True)
+        print(f'  [detect_hands] ошибка: {exc}', flush=True)
         return []
 
 
-# Hand box color in BGR
-_HAND_BGR = (0, 165, 255)   # orange
+def detect_hands_photo(frame: np.ndarray) -> list[dict]:
+    """Alias for detect_hands — same model handles both photos and webcam."""
+    return detect_hands(frame)
 
 
 def draw_hands(frame: np.ndarray, hands: list[dict]) -> np.ndarray:
     """
-    Draw hand skeletons (MediaPipe), bounding boxes, and Cyrillic labels.
-    Must be called AFTER draw_face_box so Pillow conversion is reused.
+    Draw hand skeleton (pixel coordinates), bounding boxes, Cyrillic labels.
+    landmarks_px: list of (x,y) pixel tuples for all 21 landmarks.
     """
-    if not hands or not _mp_draw_mod:
+    if not hands:
         return frame
 
-    # 1. Draw 21-point skeleton with OpenCV (no Cyrillic needed here)
-    conn_spec = _mp_draw_mod.DrawingSpec(
-        color=(150, 0, 255), thickness=2)
-    lm_spec   = _mp_draw_mod.DrawingSpec(
-        color=(0, 220, 255), thickness=2, circle_radius=3)
+    # 1. Draw skeleton with OpenCV (ASCII → cv2.line is fine)
     for hand in hands:
-        _mp_draw_mod.draw_landmarks(
-            frame, hand['landmarks'],
-            _mp_hands_mod.HAND_CONNECTIONS,
-            lm_spec, conn_spec,
-        )
+        pts = hand['landmarks_px']
+        for (i, j) in _HAND_CONNECTIONS:
+            if i < len(pts) and j < len(pts):
+                cv2.line(frame, pts[i], pts[j], (150, 0, 255), 2)
+        for pt in pts:
+            cv2.circle(frame, pt, 4, (0, 220, 255), -1)
 
     # 2. Bounding boxes + Cyrillic labels via Pillow
     from PIL import Image, ImageDraw
@@ -530,13 +504,11 @@ def draw_hands(frame: np.ndarray, hands: list[dict]) -> np.ndarray:
     pil  = Image.fromarray(rgb)
     draw = ImageDraw.Draw(pil)
     font = _get_pil_font(15)
-
-    R, G, B = 255, 165, 0   # orange in RGB
+    R, G, B = 255, 165, 0   # orange (RGB)
 
     for hand in hands:
         x, y, w, h = hand['box']
         draw.rectangle([x, y, x + w, y + h], outline=(R, G, B), width=2)
-
         lines = [
             f"Рука: {hand['handedness']}",
             f"Пальцев: {hand['fingers']}",
@@ -545,7 +517,7 @@ def draw_hands(frame: np.ndarray, hands: list[dict]) -> np.ndarray:
             y_pos = y - 8 - i * 18
             if y_pos > 2:
                 draw.text((x + 1, y_pos + 1), line, font=font, fill=(0, 0, 0))
-                draw.text((x, y_pos),           line, font=font, fill=(R, G, B))
+                draw.text((x, y_pos),          line, font=font, fill=(R, G, B))
 
     frame[:] = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
     return frame
