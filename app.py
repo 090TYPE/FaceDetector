@@ -53,9 +53,8 @@ def _webcam_generator():
     import cv2
     global _cam, _cam_active, _last_faces
 
-    frame_idx    = 0
+    frame_idx     = 0
     analyze_every = app.config['WEBCAM_ANALYZE_EVERY']
-    _last_hands: list = []   # cached hand results between analysis frames
 
     while True:
         with _cam_lock:
@@ -68,10 +67,15 @@ def _webcam_generator():
             continue
 
         frame_idx += 1
+
+        # ── Face detection (every frame, fast DNN) ─────────────────────────
         boxes = detect_faces_dnn(frame)
 
+        # ── Hand detection EVERY frame — MediaPipe fast enough ────────────
+        hands = detect_hands(frame)
+
+        # ── Heavy face analysis: age / gender / emotion (every N frames) ──
         if frame_idx % analyze_every == 0:
-            # ── Face analysis ──────────────────────────────────────────────
             results = []
             for (x, y, w, h) in boxes:
                 face_crop = frame[y:y+h, x:x+w]
@@ -81,10 +85,6 @@ def _webcam_generator():
                 results.append({'box': (x, y, w, h), 'data': data})
             _last_faces = results
 
-            # ── Hand detection ─────────────────────────────────────────────
-            _last_hands = detect_hands(frame)
-
-            # ── Save faces to DB ───────────────────────────────────────────
             if results:
                 with app.app_context():
                     for r in results:
@@ -99,7 +99,7 @@ def _webcam_generator():
                             db.session.add(log)
                     db.session.commit()
 
-        # ── Draw face boxes from cache ─────────────────────────────────────
+        # ── Draw face boxes (cached analysis labels) ───────────────────────
         colors_cycle = [
             (0, 255, 100), (100, 200, 255), (255, 180, 0),
             (200, 100, 255), (0, 200, 200),
@@ -108,12 +108,12 @@ def _webcam_generator():
             x, y, w, h = r['box']
             draw_face_box(frame, x, y, w, h, r['data'], colors_cycle[i % len(colors_cycle)])
 
-        # ── Draw hands ─────────────────────────────────────────────────────
-        draw_hands(frame, _last_hands)
+        # ── Draw hands (current frame detections) ─────────────────────────
+        draw_hands(frame, hands)
 
-        # ── Overlay counters (ASCII only → cv2.putText is fine) ───────────
+        # ── Overlay counters ───────────────────────────────────────────────
         import cv2 as cv
-        cv.putText(frame, f'Faces: {len(boxes)}   Hands: {len(_last_hands)}',
+        cv.putText(frame, f'Faces: {len(boxes)}   Hands: {len(hands)}',
                    (10, 30), cv.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
 
         jpeg = frame_to_jpeg(frame)

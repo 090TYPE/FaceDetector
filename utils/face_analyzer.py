@@ -383,9 +383,9 @@ def _ensure_mediapipe() -> bool:
         _hands_detector = _mp_hands_mod.Hands(
             static_image_mode=False,
             max_num_hands=4,
-            model_complexity=0,          # 0 = fast, 1 = accurate
-            min_detection_confidence=0.65,
-            min_tracking_confidence=0.5,
+            model_complexity=1,          # 1 = accurate
+            min_detection_confidence=0.4,
+            min_tracking_confidence=0.3,
         )
         _mp_available = True
         print('[FaceDetector] ✓ MediaPipe Hands готов', flush=True)
@@ -433,8 +433,11 @@ def detect_hands(frame: np.ndarray) -> list[dict]:
         return []
 
     h, w = frame.shape[:2]
-    rgb     = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    rgb = np.ascontiguousarray(rgb)
+    rgb.flags.writeable = False          # MediaPipe рекомендует read-only
     results = _hands_detector.process(rgb)
+    rgb.flags.writeable = True
 
     if not results.multi_hand_landmarks:
         return []
