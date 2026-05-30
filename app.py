@@ -15,7 +15,7 @@ from extensions import db
 from models import FaceLog
 from utils.face_analyzer import (detect_faces_dnn, analyze_face,
                                   draw_face_box, frame_to_jpeg,
-                                  detect_hands, draw_hands)
+                                  detect_hands, detect_hands_photo, draw_hands)
 from utils.export import export_to_excel, export_to_pdf
 
 
@@ -280,8 +280,8 @@ def analyze_photo():
         x, y, w, h = r['box']
         draw_face_box(frame, x, y, w, h, r, colors_cycle[i % len(colors_cycle)])
 
-    # ── Detect & draw hands ─────────────────────────────────────────────────
-    hands_result = detect_hands(frame)
+    # ── Detect & draw hands (static_image_mode=True для фото) ──────────────
+    hands_result = detect_hands_photo(frame)
     draw_hands(frame, hands_result)
     hands_info = [
         {'handedness': h['handedness'], 'fingers': h['fingers']}

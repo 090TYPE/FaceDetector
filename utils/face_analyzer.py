@@ -439,12 +439,15 @@ def detect_hands(frame: np.ndarray) -> list[dict]:
     results = _hands_detector.process(rgb)
     rgb.flags.writeable = True
 
+    return _parse_mp_results(results, h, w)
+
+
+def _parse_mp_results(results, h: int, w: int) -> list[dict]:
+    """Convert MediaPipe results → list of hand dicts (shared helper)."""
     if not results.multi_hand_landmarks:
         return []
-
     hands = []
     for i, lm_set in enumerate(results.multi_hand_landmarks):
-        # Bounding box from all 21 landmarks
         xs = [p.x * w for p in lm_set.landmark]
         ys = [p.y * h for p in lm_set.landmark]
         pad = 18
@@ -452,13 +455,10 @@ def detect_hands(frame: np.ndarray) -> list[dict]:
         y1 = max(0, int(min(ys)) - pad)
         x2 = min(w, int(max(xs)) + pad)
         y2 = min(h, int(max(ys)) + pad)
-
-        # Left / Right from MediaPipe classification
         side = 'Правая'
         if results.multi_handedness and i < len(results.multi_handedness):
             label = results.multi_handedness[i].classification[0].label
             side  = 'Правая' if label == 'Right' else 'Левая'
-
         hands.append({
             'box':        (x1, y1, x2 - x1, y2 - y1),
             'handedness': side,
@@ -466,6 +466,38 @@ def detect_hands(frame: np.ndarray) -> list[dict]:
             'landmarks':  lm_set,
         })
     return hands
+
+
+def detect_hands_photo(frame: np.ndarray) -> list[dict]:
+    """
+    Hand detection for a SINGLE STATIC IMAGE.
+    Uses static_image_mode=True — required for reliable single-frame detection.
+    Creates a fresh MediaPipe context each call (correct MediaPipe usage for photos).
+    """
+    try:
+        import mediapipe as mp
+        h, w = frame.shape[:2]
+        rgb = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+
+        # Use context manager — static_image_mode=True, very low threshold
+        with mp.solutions.hands.Hands(
+            static_image_mode=True,
+            max_num_hands=4,
+            model_complexity=1,
+            min_detection_confidence=0.3,
+        ) as detector:
+            rgb.flags.writeable = False
+            results = detector.process(rgb)
+            rgb.flags.writeable = True
+
+        return _parse_mp_results(results, h, w)
+
+    except ImportError:
+        print('[FaceDetector] MediaPipe не установлен', flush=True)
+        return []
+    except Exception as exc:
+        print(f'  [detect_hands_photo] ошибка: {exc}', flush=True)
+        return []
 
 
 # Hand box color in BGR
