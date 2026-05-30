@@ -289,28 +289,69 @@ def analyze_face(face_img: np.ndarray) -> dict | None:
         return None
 
 
+# ── Pillow font (loaded once) ──────────────────────────────────────────────────
+_pil_font = None
+_pil_font_sm = None
+
+def _get_pil_font(size: int = 16):
+    """Load a Cyrillic-capable font from Windows fonts folder."""
+    global _pil_font, _pil_font_sm
+    from PIL import ImageFont
+    candidates = [
+        'C:/Windows/Fonts/arial.ttf',
+        'C:/Windows/Fonts/calibri.ttf',
+        'C:/Windows/Fonts/tahoma.ttf',
+        'C:/Windows/Fonts/segoeui.ttf',
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
+
+
 def draw_face_box(
     frame: np.ndarray,
     x: int, y: int, w: int, h: int,
     data: dict | None,
     color: tuple = (0, 255, 100),
 ) -> np.ndarray:
-    """Draw bounding box and analysis labels on frame."""
-    cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
+    """
+    Draw bounding box + Cyrillic labels using Pillow.
+    OpenCV's cv2.putText() cannot render Cyrillic — Pillow can.
+    """
+    from PIL import Image, ImageDraw
+
+    # BGR → RGB for Pillow
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    pil = Image.fromarray(rgb)
+    draw = ImageDraw.Draw(pil)
+
+    # Bounding box (PIL expects [x0,y0,x1,y1])
+    r, g, b = color[2], color[1], color[0]   # BGR→RGB
+    draw.rectangle([x, y, x + w, y + h], outline=(r, g, b), width=2)
+
     if data:
+        font = _get_pil_font(15)
         lines = [
             data.get('emotion') or '',
             f"Возраст: {data.get('age') or '?'}",
             f"Пол: {data.get('gender') or '?'}",
             'Маска: Нет',
         ]
+        line_h = 18
         for i, line in enumerate(lines):
-            y_pos = y - 8 - i * 17
-            if y_pos > 5:
-                cv2.putText(
-                    frame, line, (x, y_pos),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA,
-                )
+            y_pos = y - 8 - i * line_h
+            if y_pos > 2 and line:
+                # Dark shadow for readability
+                draw.text((x + 1, y_pos + 1), line, font=font, fill=(0, 0, 0))
+                draw.text((x, y_pos), line, font=font, fill=(r, g, b))
+
+    # RGB → BGR back to OpenCV
+    result = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
+    frame[:] = result
     return frame
 
 
