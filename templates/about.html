@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}О проекте — FaceDetector{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">О проекте</h1>
+  <p class="page-subtitle">FaceDetector AI — система компьютерного зрения</p>
+</div>
+
+<div class="about-grid">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">&#x1F9E0; Описание</h2></div>
+    <div class="about-text">
+      <p>FaceDetector — дипломный проект по специальности <strong>09.02.07 «Информационные системы и программирование»</strong>.</p>
+      <p>Система выполняет обнаружение и анализ лиц в режиме реального времени (веб-камера), на фотографиях и видеофайлах.</p>
+      <p>Все результаты сохраняются в базу данных SQLite и доступны для просмотра и экспорта.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">&#x1F6E0; Технологии</h2></div>
+    <div class="tech-grid">
+      <div class="tech-item"><span class="tech-icon">&#x1F40D;</span><strong>Python</strong><span>Основной язык</span></div>
+      <div class="tech-item"><span class="tech-icon">&#x1F300;</span><strong>Flask</strong><span>Веб-сервер</span></div>
+      <div class="tech-item"><span class="tech-icon">&#x1F441;</span><strong>OpenCV DNN</strong><span>Детекция лиц</span></div>
+      <div class="tech-item"><span class="tech-icon">&#x1F9E0;</span><strong>DeepFace</strong><span>Анализ лиц</span></div>
+      <div class="tech-item"><span class="tech-icon">&#x1F5C3;</span><strong>SQLite</strong><span>База данных</span></div>
+      <div class="tech-item"><span class="tech-icon">&#x1F4CA;</span><strong>Chart.js</strong><span>Графики</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">&#x2699;&#xFE0F; Архитектура</h2></div>
+    <div class="arch-diagram">
+      <div class="arch-node source">Камера / Фото / Видео</div>
+      <div class="arch-arrow">&#x2193;</div>
+      <div class="arch-node">OpenCV DNN — детекция лиц</div>
+      <div class="arch-arrow">&#x2193;</div>
+      <div class="arch-node highlight">DeepFace — возраст / пол / эмоция</div>
+      <div class="arch-arrow">&#x2193;</div>
+      <div class="arch-node">Flask API</div>
+      <div class="arch-arrow">&#x2193;</div>
+      <div class="arch-node">SQLite — история</div>
+      <div class="arch-arrow">&#x2193;</div>
+      <div class="arch-node">Web UI (HTML / CSS / JS)</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">&#x1F4CB; Возможности</h2></div>
+    <ul class="feature-list">
+      <li>&#x2705; Детекция нескольких лиц одновременно</li>
+      <li>&#x2705; Определение возраста (диапазон)</li>
+      <li>&#x2705; Определение пола</li>
+      <li>&#x2705; Распознавание эмоций (7 классов)</li>
+      <li>&#x2705; Анализ с веб-камеры в реальном времени</li>
+      <li>&#x2705; Загрузка и анализ фотографий</li>
+      <li>&#x2705; Покадровый анализ видеофайлов</li>
+      <li>&#x2705; История всех распознаваний</li>
+      <li>&#x2705; Статистика и графики</li>
+      <li>&#x2705; Экспорт в Excel и PDF</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card mt-24 about-footer">
+  <p>&#x00A9; 2024 FaceDetector AI &nbsp;·&nbsp; Версия 1.0.0 &nbsp;·&nbsp; Все права защищены</p>
+</div>
+{% endblock %}

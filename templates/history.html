@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}История — FaceDetector{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">История распознаваний</h1>
+  <p class="page-subtitle">Все записи из базы данных</p>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Записи</h2>
+    <div class="card-actions">
+      <a href="/api/export/excel" class="btn btn-secondary btn-sm">&#x1F4C5; Excel</a>
+      <a href="/api/export/pdf" class="btn btn-secondary btn-sm">&#x1F4C4; PDF</a>
+    </div>
+  </div>
+
+  {% if pagination.items %}
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Дата</th>
+        <th>Время</th>
+        <th>Возраст</th>
+        <th>Пол</th>
+        <th>Эмоция</th>
+        <th>Маска</th>
+        <th>Источник</th>
+        <th>Фото</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rec in pagination.items %}
+      <tr>
+        <td class="text-muted">{{ rec.id }}</td>
+        <td>{{ rec.timestamp.strftime('%d.%m.%Y') }}</td>
+        <td>{{ rec.timestamp.strftime('%H:%M:%S') }}</td>
+        <td>{{ rec.age or '—' }}</td>
+        <td>{{ rec.gender or '—' }}</td>
+        <td>
+          {% if rec.emotion %}
+            <span class="emotion-badge {{ rec.emotion.lower() }}">{{ rec.emotion }}</span>
+          {% else %}—{% endif %}
+        </td>
+        <td>{{ 'Да' if rec.mask else 'Нет' }}</td>
+        <td><span class="source-badge {{ rec.source }}">{{ rec.source }}</span></td>
+        <td>
+          {% if rec.image_path %}
+            <a href="{{ rec.image_path }}" target="_blank" class="thumb-link">
+              <img src="{{ rec.image_path }}" alt="фото" class="thumb" />
+            </a>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <!-- Pagination -->
+  <div class="pagination">
+    {% if pagination.has_prev %}
+      <a href="{{ url_for('history', page=pagination.prev_num) }}" class="page-btn">&laquo; Назад</a>
+    {% endif %}
+    <span class="page-info">Стр. {{ pagination.page }} / {{ pagination.pages }}</span>
+    {% if pagination.has_next %}
+      <a href="{{ url_for('history', page=pagination.next_num) }}" class="page-btn">Вперёд &raquo;</a>
+    {% endif %}
+  </div>
+
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-icon">&#x1F4ED;</div>
+    <p>История пуста. Запустите камеру или загрузите фото.</p>
+    <a href="{{ url_for('webcam') }}" class="btn btn-primary">Запустить камеру</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

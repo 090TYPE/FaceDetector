@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}FaceDetector{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="layout">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-icon">&#x1F9E0;</span>
+        <span class="brand-name">FaceDetector</span>
+      </div>
+      <nav class="sidebar-nav">
+        <a href="{{ url_for('index') }}" class="nav-item {% if request.endpoint == 'index' %}active{% endif %}">
+          <span class="nav-icon">&#x1F3E0;</span> Главная
+        </a>
+        <a href="{{ url_for('webcam') }}" class="nav-item {% if request.endpoint == 'webcam' %}active{% endif %}">
+          <span class="nav-icon">&#x1F4F7;</span> Веб-камера
+        </a>
+        <a href="{{ url_for('upload_photo') }}" class="nav-item {% if request.endpoint == 'upload_photo' %}active{% endif %}">
+          <span class="nav-icon">&#x1F5BC;</span> Загрузка фото
+        </a>
+        <a href="{{ url_for('upload_video') }}" class="nav-item {% if request.endpoint == 'upload_video' %}active{% endif %}">
+          <span class="nav-icon">&#x1F3AC;</span> Загрузка видео
+        </a>
+        <a href="{{ url_for('history') }}" class="nav-item {% if request.endpoint == 'history' %}active{% endif %}">
+          <span class="nav-icon">&#x1F551;</span> История
+        </a>
+        <a href="{{ url_for('statistics') }}" class="nav-item {% if request.endpoint == 'statistics' %}active{% endif %}">
+          <span class="nav-icon">&#x1F4CA;</span> Статистика
+        </a>
+        <a href="/settings" class="nav-item">
+          <span class="nav-icon">&#x2699;&#xFE0F;</span> Настройки
+        </a>
+        <a href="{{ url_for('about') }}" class="nav-item {% if request.endpoint == 'about' %}active{% endif %}">
+          <span class="nav-icon">&#x2139;&#xFE0F;</span> О проекте
+        </a>
+      </nav>
+      <div class="sidebar-status">
+        <div class="status-row">
+          <span class="status-label">Система</span>
+          <span class="status-badge active">Активна</span>
+        </div>
+        <div class="status-detail">Модель: DeepFace</div>
+        <div class="status-detail">Детектор: OpenCV DNN</div>
+        <div class="status-detail">Версия: 1.0.0</div>
+      </div>
+    </aside>
+
+    <!-- Main content -->
+    <main class="main-content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Веб-камера — FaceDetector{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Веб-камера</h1>
+  <p class="page-subtitle">Анализ лиц в реальном времени</p>
+</div>
+
+<div class="webcam-layout">
+  <!-- Video feed -->
+  <div class="card webcam-card">
+    <div class="card-header">
+      <span class="card-title">&#x1F4F7; Веб-камера</span>
+      <span id="cam-status" class="status-badge">Выключена</span>
+    </div>
+    <div class="video-wrap" id="video-wrap">
+      <div class="video-placeholder" id="video-placeholder">
+        <div>&#x1F4F7;</div>
+        <p>Нажмите «Запустить камеру»</p>
+      </div>
+      <img id="video-feed" src="" alt="webcam" style="display:none; width:100%; border-radius:8px;" />
+    </div>
+    <div class="cam-toolbar">
+      <button class="btn btn-primary" id="btn-start" onclick="startCam()">&#x25B6; Запустить камеру</button>
+      <button class="btn btn-danger" id="btn-stop" onclick="stopCam()" disabled>&#x23F9; Остановить</button>
+      <button class="btn btn-secondary" id="btn-snap" onclick="takeSnapshot()" disabled>&#x1F4F8; Сделать фото</button>
+    </div>
+    <div id="face-count" class="face-count-bar" style="display:none">
+      Найдено лиц: <strong id="face-count-num">0</strong>
+    </div>
+  </div>
+
+  <!-- Face info panel -->
+  <div class="card info-panel">
+    <div class="card-header">
+      <h2 class="card-title">Информация о лице</h2>
+    </div>
+    <div id="face-info-content">
+      <div class="info-placeholder">Запустите камеру для анализа</div>
+    </div>
+  </div>
+</div>
+
+<!-- Recent rows live -->
+<div class="card mt-24">
+  <div class="card-header">
+    <h2 class="card-title">Последние распознавания (живые)</h2>
+  </div>
+  <table class="data-table">
+    <thead>
+      <tr><th>Время</th><th>Возраст</th><th>Пол</th><th>Эмоция</th><th>Маска</th></tr>
+    </thead>
+    <tbody id="live-body">
+      <tr><td colspan="5" class="text-muted">Нет данных</td></tr>
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let camRunning = false;
+let pollInterval = null;
+let lastId = 0;
+
+function startCam() {
+  fetch('/api/webcam/start', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => {
+      if (!d.ok) { alert(d.error); return; }
+      camRunning = true;
+      document.getElementById('video-placeholder').style.display = 'none';
+      const feed = document.getElementById('video-feed');
+      feed.src = '/api/video-feed';
+      feed.style.display = 'block';
+      document.getElementById('cam-status').textContent = 'Онлайн';
+      document.getElementById('cam-status').className = 'status-badge active';
+      document.getElementById('btn-start').disabled = true;
+      document.getElementById('btn-stop').disabled = false;
+      document.getElementById('btn-snap').disabled = false;
+      document.getElementById('face-count').style.display = 'flex';
+      pollInterval = setInterval(pollFaces, 2000);
+    });
+}
+
+function stopCam() {
+  fetch('/api/webcam/stop', { method: 'POST' });
+  camRunning = false;
+  clearInterval(pollInterval);
+  document.getElementById('video-feed').src = '';
+  document.getElementById('video-feed').style.display = 'none';
+  document.getElementById('video-placeholder').style.display = 'flex';
+  document.getElementById('cam-status').textContent = 'Выключена';
+  document.getElementById('cam-status').className = 'status-badge';
+  document.getElementById('btn-start').disabled = false;
+  document.getElementById('btn-stop').disabled = true;
+  document.getElementById('btn-snap').disabled = true;
+  document.getElementById('face-count').style.display = 'none';
+}
+
+function takeSnapshot() {
+  fetch('/api/webcam/snapshot', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => {
+      if (d.ok) {
+        const a = document.createElement('a');
+        a.href = d.image; a.download = 'snapshot.jpg'; a.click();
+      }
+    });
+}
+
+function pollFaces() {
+  fetch('/api/faces?limit=10')
+    .then(r => r.json())
+    .then(data => {
+      if (!data.length) return;
+      const latest = data[0];
+
+      // Info panel
+      document.getElementById('face-info-content').innerHTML = `
+        <div class="info-row"><span class="info-label">Эмоция</span>
+          <span class="info-value"><span class="emotion-badge ${(latest.emotion||'').toLowerCase()}">${latest.emotion}</span></span></div>
+        <div class="info-row"><span class="info-label">Возраст</span>
+          <span class="info-value big">${latest.age}</span></div>
+        <div class="info-row"><span class="info-label">Пол</span>
+          <span class="info-value">${latest.gender}</span></div>
+        <div class="info-row"><span class="info-label">Маска</span>
+          <span class="info-value">${latest.mask}</span></div>
+      `;
+
+      // Live table
+      document.getElementById('live-body').innerHTML = data.map(r => `
+        <tr>
+          <td>${r.time}</td><td>${r.age ?? '—'}</td><td>${r.gender ?? '—'}</td>
+          <td><span class="emotion-badge ${(r.emotion||'').toLowerCase()}">${r.emotion ?? '—'}</span></td>
+          <td>${r.mask}</td>
+        </tr>`).join('');
+    });
+}
+</script>
+{% endblock %}

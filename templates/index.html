@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Главная — FaceDetector{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Главная</h1>
+  <p class="page-subtitle">Обзор системы распознавания лиц</p>
+</div>
+
+<!-- Stats cards -->
+<div class="stats-grid">
+  <div class="stat-card purple">
+    <div class="stat-icon">&#x1F465;</div>
+    <div class="stat-body">
+      <div class="stat-value">{{ total }}</div>
+      <div class="stat-label">Всего лиц</div>
+      <div class="stat-note">за всё время</div>
+    </div>
+  </div>
+  <div class="stat-card blue">
+    <div class="stat-icon">&#x1F4C5;</div>
+    <div class="stat-body">
+      <div class="stat-value">{{ today }}</div>
+      <div class="stat-label">Сегодня</div>
+      <div class="stat-note">обнаружено</div>
+    </div>
+  </div>
+  <div class="stat-card green">
+    <div class="stat-icon">&#x1F9D3;</div>
+    <div class="stat-body">
+      <div class="stat-value">{{ avg_age }}</div>
+      <div class="stat-label">Средний возраст</div>
+      <div class="stat-note">по всем записям</div>
+    </div>
+  </div>
+  <div class="stat-card orange">
+    <div class="stat-icon">&#x1F600;</div>
+    <div class="stat-body">
+      <div class="stat-value">{{ last.emotion if last else '—' }}</div>
+      <div class="stat-label">Последняя эмоция</div>
+      <div class="stat-note">{{ last.timestamp.strftime('%H:%M') if last else '' }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Quick actions -->
+<div class="card mt-24">
+  <div class="card-header">
+    <h2 class="card-title">Быстрый старт</h2>
+  </div>
+  <div class="quick-actions">
+    <a href="{{ url_for('webcam') }}" class="quick-btn">
+      <span>&#x1F4F7;</span>
+      <div>
+        <strong>Веб-камера</strong>
+        <span>Анализ в реальном времени</span>
+      </div>
+    </a>
+    <a href="{{ url_for('upload_photo') }}" class="quick-btn">
+      <span>&#x1F5BC;</span>
+      <div>
+        <strong>Загрузить фото</strong>
+        <span>Анализ изображения</span>
+      </div>
+    </a>
+    <a href="{{ url_for('upload_video') }}" class="quick-btn">
+      <span>&#x1F3AC;</span>
+      <div>
+        <strong>Загрузить видео</strong>
+        <span>Покадровый анализ</span>
+      </div>
+    </a>
+    <a href="{{ url_for('statistics') }}" class="quick-btn">
+      <span>&#x1F4CA;</span>
+      <div>
+        <strong>Статистика</strong>
+        <span>Графики и отчёты</span>
+      </div>
+    </a>
+  </div>
+</div>
+
+<!-- Recent history preview -->
+<div class="card mt-24">
+  <div class="card-header">
+    <h2 class="card-title">Последние распознавания</h2>
+    <a href="{{ url_for('history') }}" class="card-link">Смотреть все</a>
+  </div>
+  <div id="recent-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Время</th><th>Возраст</th><th>Пол</th><th>Эмоция</th><th>Маска</th>
+        </tr>
+      </thead>
+      <tbody id="recent-body">
+        <tr><td colspan="5" class="text-muted">Загрузка...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  fetch('/api/faces?limit=10')
+    .then(r => r.json())
+    .then(data => {
+      const tbody = document.getElementById('recent-body');
+      if (!data.length) { tbody.innerHTML = '<tr><td colspan="5" class="text-muted">Нет данных</td></tr>'; return; }
+      tbody.innerHTML = data.map(r => `
+        <tr>
+          <td>${r.time}</td>
+          <td>${r.age ?? '—'}</td>
+          <td>${r.gender ?? '—'}</td>
+          <td><span class="emotion-badge ${(r.emotion||'').toLowerCase()}">${r.emotion ?? '—'}</span></td>
+          <td>${r.mask}</td>
+        </tr>`).join('');
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Статистика — FaceDetector{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Статистика</h1>
+  <p class="page-subtitle">Аналитика и графики</p>
+</div>
+
+<!-- Period selector -->
+<div class="period-bar">
+  <button class="period-btn active" onclick="setPeriod('today', this)">Сегодня</button>
+  <button class="period-btn" onclick="setPeriod('week', this)">Неделя</button>
+  <button class="period-btn" onclick="setPeriod('month', this)">Месяц</button>
+  <button class="period-btn" onclick="setPeriod('all', this)">Всё время</button>
+</div>
+
+<!-- Summary cards -->
+<div class="stats-grid mt-16" id="stats-cards">
+  <div class="stat-card purple">
+    <div class="stat-icon">&#x1F465;</div>
+    <div class="stat-body">
+      <div class="stat-value" id="s-total">—</div>
+      <div class="stat-label">Всего лиц</div>
+    </div>
+  </div>
+  <div class="stat-card blue">
+    <div class="stat-icon">&#x1F468;</div>
+    <div class="stat-body">
+      <div class="stat-value" id="s-males">—</div>
+      <div class="stat-label">Мужчин</div>
+      <div class="stat-note" id="s-males-pct"></div>
+    </div>
+  </div>
+  <div class="stat-card pink">
+    <div class="stat-icon">&#x1F469;</div>
+    <div class="stat-body">
+      <div class="stat-value" id="s-females">—</div>
+      <div class="stat-label">Женщин</div>
+      <div class="stat-note" id="s-females-pct"></div>
+    </div>
+  </div>
+  <div class="stat-card green">
+    <div class="stat-icon">&#x1F6E1;</div>
+    <div class="stat-body">
+      <div class="stat-value" id="s-masked">—</div>
+      <div class="stat-label">В масках</div>
+      <div class="stat-note" id="s-masked-pct"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Charts -->
+<div class="charts-grid mt-24">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Распределение эмоций</h2></div>
+    <div class="chart-wrap"><canvas id="emotionChart"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Распределение по возрасту</h2></div>
+    <div class="chart-wrap"><canvas id="ageChart"></canvas></div>
+  </div>
+</div>
+
+<div class="card mt-24">
+  <div class="card-header">
+    <h2 class="card-title">Пол</h2>
+  </div>
+  <div class="chart-wrap chart-wrap-sm"><canvas id="genderChart"></canvas></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let emotionChart, ageChart, genderChart;
+let currentPeriod = 'today';
+
+const EMOTION_COLORS = {
+  Happy: '#22c55e', Neutral: '#6366f1', Sad: '#3b82f6',
+  Surprise: '#f59e0b', Angry: '#ef4444', Fear: '#8b5cf6', Disgust: '#14b8a6'
+};
+
+function setPeriod(p, btn) {
+  currentPeriod = p;
+  document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  loadStats();
+}
+
+function loadStats() {
+  fetch(`/api/statistics?period=${currentPeriod}`)
+    .then(r => r.json())
+    .then(data => {
+      const total = data.total || 0;
+      document.getElementById('s-total').textContent = total;
+      document.getElementById('s-males').textContent = data.males;
+      document.getElementById('s-females').textContent = data.females;
+      document.getElementById('s-masked').textContent = data.masked;
+      document.getElementById('s-males-pct').textContent = total ? Math.round(data.males/total*100)+'%' : '';
+      document.getElementById('s-females-pct').textContent = total ? Math.round(data.females/total*100)+'%' : '';
+      document.getElementById('s-masked-pct').textContent = total ? Math.round(data.masked/total*100)+'%' : '';
+
+      // Emotion donut
+      const emoLabels = Object.keys(data.emotions);
+      const emoValues = Object.values(data.emotions);
+      const emoColors = emoLabels.map(l => EMOTION_COLORS[l] || '#94a3b8');
+      if (emotionChart) emotionChart.destroy();
+      emotionChart = new Chart(document.getElementById('emotionChart'), {
+        type: 'doughnut',
+        data: { labels: emoLabels, datasets: [{ data: emoValues, backgroundColor: emoColors, borderWidth: 0 }] },
+        options: { plugins: { legend: { position: 'right', labels: { color: '#cbd5e1', font: { size: 13 } } } }, cutout: '60%' }
+      });
+
+      // Age bar
+      const ageBuckets = data.age_buckets;
+      if (ageChart) ageChart.destroy();
+      ageChart = new Chart(document.getElementById('ageChart'), {
+        type: 'bar',
+        data: {
+          labels: Object.keys(ageBuckets),
+          datasets: [{ data: Object.values(ageBuckets), backgroundColor: '#6366f1', borderRadius: 6 }]
+        },
+        options: {
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } }
+          }
+        }
+      });
+
+      // Gender pie
+      if (genderChart) genderChart.destroy();
+      genderChart = new Chart(document.getElementById('genderChart'), {
+        type: 'pie',
+        data: {
+          labels: ['Мужчины', 'Женщины'],
+          datasets: [{ data: [data.males, data.females], backgroundColor: ['#6366f1', '#ec4899'], borderWidth: 0 }]
+        },
+        options: { plugins: { legend: { position: 'right', labels: { color: '#cbd5e1' } } } }
+      });
+    });
+}
+
+loadStats();
+</script>
+{% endblock %}

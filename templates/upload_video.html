@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Загрузка видео — FaceDetector{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Загрузка видео</h1>
+  <p class="page-subtitle">Покадровый анализ видеофайла</p>
+</div>
+
+<div class="upload-layout">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Загрузить видео</h2></div>
+
+    <div class="drop-zone" id="drop-zone">
+      <input type="file" id="file-input" accept="video/*" style="display:none" onchange="handleFile(this.files[0])">
+      <div id="drop-content">
+        <div class="drop-icon">&#x1F3AC;</div>
+        <p>Перетащите видео или <button class="btn-link" onclick="document.getElementById('file-input').click()">выберите файл</button></p>
+        <p class="text-muted small">MP4, AVI, MOV, MKV — до 200 МБ</p>
+      </div>
+      <video id="preview-video" controls style="display:none; width:100%; border-radius:8px; margin-top:12px;"></video>
+      <div id="file-name" class="file-name-badge" style="display:none;"></div>
+    </div>
+
+    <div id="analyze-bar" style="display:none; margin-top:16px;">
+      <button class="btn btn-primary" onclick="analyzeVideo()">&#x1F50D; Анализировать</button>
+      <button class="btn btn-secondary" onclick="resetVideo()">&#x21BA; Сбросить</button>
+    </div>
+
+    <div id="loading" style="display:none;" class="loading-bar">
+      <div class="spinner"></div>
+      <span id="loading-text">Анализ видео (это может занять несколько минут)...</span>
+    </div>
+  </div>
+
+  <div class="card" id="results-card" style="display:none;">
+    <div class="card-header"><h2 class="card-title">Результаты анализа</h2></div>
+    <div id="video-results"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let selectedFile = null;
+
+const dropZone = document.getElementById('drop-zone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  handleFile(e.dataTransfer.files[0]);
+});
+
+function handleFile(file) {
+  if (!file) return;
+  selectedFile = file;
+  const url = URL.createObjectURL(file);
+  const vid = document.getElementById('preview-video');
+  vid.src = url; vid.style.display = 'block';
+  document.getElementById('drop-content').style.display = 'none';
+  document.getElementById('file-name').textContent = file.name;
+  document.getElementById('file-name').style.display = 'inline-block';
+  document.getElementById('analyze-bar').style.display = 'flex';
+}
+
+function resetVideo() {
+  selectedFile = null;
+  const vid = document.getElementById('preview-video');
+  vid.src = ''; vid.style.display = 'none';
+  document.getElementById('drop-content').style.display = 'flex';
+  document.getElementById('file-name').style.display = 'none';
+  document.getElementById('analyze-bar').style.display = 'none';
+  document.getElementById('results-card').style.display = 'none';
+  document.getElementById('file-input').value = '';
+}
+
+function analyzeVideo() {
+  if (!selectedFile) return;
+  document.getElementById('loading').style.display = 'flex';
+  document.getElementById('analyze-bar').style.display = 'none';
+
+  const fd = new FormData();
+  fd.append('file', selectedFile);
+
+  fetch('/api/analyze-video', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(data => {
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('analyze-bar').style.display = 'flex';
+      if (!data.ok) { alert(data.error); return; }
+
+      const emotions = Object.entries(data.emotions || {})
+        .sort((a,b) => b[1]-a[1])
+        .map(([e,c]) => `<span class="tag">${e}: ${c}</span>`).join(' ');
+
+      const genders = Object.entries(data.genders || {})
+        .map(([g,c]) => `<span class="tag">${g}: ${c}</span>`).join(' ');
+
+      document.getElementById('video-results').innerHTML = `
+        <div class="result-stat-row">
+          <div class="result-stat"><div class="rs-val">${data.frames_analyzed}</div><div class="rs-lbl">Кадров проанализировано</div></div>
+          <div class="result-stat"><div class="rs-val">${data.total_detections}</div><div class="rs-lbl">Лиц обнаружено</div></div>
+        </div>
+        <div class="result-section"><strong>Эмоции:</strong><div class="tags-row">${emotions || 'нет данных'}</div></div>
+        <div class="result-section"><strong>Пол:</strong><div class="tags-row">${genders || 'нет данных'}</div></div>
+        <p class="text-muted small">Данные сохранены в историю</p>
+      `;
+      document.getElementById('results-card').style.display = 'block';
+    })
+    .catch(() => {
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('analyze-bar').style.display = 'flex';
+      alert('Ошибка при анализе');
+    });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Загрузка фото — FaceDetector{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Загрузка фото</h1>
+  <p class="page-subtitle">Анализ лиц на изображении</p>
+</div>
+
+<div class="upload-layout">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Загрузить изображение</h2></div>
+
+    <div class="drop-zone" id="drop-zone">
+      <input type="file" id="file-input" accept="image/*" style="display:none" onchange="handleFile(this.files[0])">
+      <div id="drop-content">
+        <div class="drop-icon">&#x1F5BC;</div>
+        <p>Перетащите фото или <button class="btn-link" onclick="document.getElementById('file-input').click()">выберите файл</button></p>
+        <p class="text-muted small">PNG, JPG, JPEG, BMP — до 200 МБ</p>
+      </div>
+      <img id="preview-img" style="display:none; max-width:100%; border-radius:8px; margin-top:12px;" />
+    </div>
+
+    <div id="analyze-bar" style="display:none; margin-top:16px;">
+      <button class="btn btn-primary" onclick="analyzePhoto()">&#x1F50D; Анализировать</button>
+      <button class="btn btn-secondary" onclick="resetPhoto()">&#x21BA; Сбросить</button>
+    </div>
+
+    <div id="loading" style="display:none;" class="loading-bar">
+      <div class="spinner"></div> Анализ изображения...
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div class="card" id="results-card" style="display:none;">
+    <div class="card-header"><h2 class="card-title">Результаты</h2></div>
+    <div class="result-img-wrap">
+      <img id="annotated-img" src="" alt="результат" style="width:100%; border-radius:8px;" />
+    </div>
+    <div class="result-summary" id="result-summary"></div>
+    <div id="faces-list"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let selectedFile = null;
+
+const dropZone = document.getElementById('drop-zone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  handleFile(e.dataTransfer.files[0]);
+});
+
+function handleFile(file) {
+  if (!file) return;
+  selectedFile = file;
+  const reader = new FileReader();
+  reader.onload = e => {
+    document.getElementById('preview-img').src = e.target.result;
+    document.getElementById('preview-img').style.display = 'block';
+    document.getElementById('drop-content').style.display = 'none';
+    document.getElementById('analyze-bar').style.display = 'flex';
+  };
+  reader.readAsDataURL(file);
+}
+
+function resetPhoto() {
+  selectedFile = null;
+  document.getElementById('preview-img').style.display = 'none';
+  document.getElementById('drop-content').style.display = 'flex';
+  document.getElementById('analyze-bar').style.display = 'none';
+  document.getElementById('results-card').style.display = 'none';
+  document.getElementById('file-input').value = '';
+}
+
+function analyzePhoto() {
+  if (!selectedFile) return;
+  document.getElementById('loading').style.display = 'flex';
+  document.getElementById('analyze-bar').style.display = 'none';
+
+  const fd = new FormData();
+  fd.append('file', selectedFile);
+
+  fetch('/api/analyze-photo', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(data => {
+      document.getElementById('loading').style.display = 'none';
+      if (!data.ok) { alert(data.error); document.getElementById('analyze-bar').style.display='flex'; return; }
+
+      document.getElementById('annotated-img').src = data.annotated;
+      document.getElementById('result-summary').innerHTML =
+        `<strong>Найдено лиц: ${data.count}</strong>`;
+
+      document.getElementById('faces-list').innerHTML = data.faces.map((f, i) => `
+        <div class="face-result-row">
+          <span class="face-num">#${i+1}</span>
+          <span>Возраст: <strong>${f.age}</strong></span>
+          <span>Пол: <strong>${f.gender}</strong></span>
+          <span>Эмоция: <span class="emotion-badge ${(f.emotion||'').toLowerCase()}">${f.emotion}</span></span>
+          <span>Маска: <strong>${f.mask ? 'Да' : 'Нет'}</strong></span>
+        </div>`).join('');
+
+      document.getElementById('results-card').style.display = 'block';
+      document.getElementById('analyze-bar').style.display = 'flex';
+    })
+    .catch(() => {
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('analyze-bar').style.display = 'flex';
+      alert('Ошибка при анализе');
+    });
+}
+</script>
+{% endblock %}
