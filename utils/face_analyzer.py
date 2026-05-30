@@ -371,7 +371,7 @@ _URLS[_HAND_MODEL] = [
     'https://storage.googleapis.com/mediapipe-models/hand_landmarker/'
     'hand_landmarker/float16/latest/hand_landmarker.task'
 ]
-_MIN_SIZE[_HAND_MODEL] = 20_000_000   # ~25 MB
+_MIN_SIZE[_HAND_MODEL] = 5_000_000    # float16 ~7.8 MB, float32 ~25 MB
 
 # Skeleton connections (pairs of landmark indices)
 _HAND_CONNECTIONS = [
@@ -383,14 +383,17 @@ _HAND_CONNECTIONS = [
     (0,17),(5,9),(9,13),(13,17),       # Palm
 ]
 
-_hl_detector = None   # mp.tasks.vision.HandLandmarker (IMAGE mode)
+_hl_detector = None    # mp.tasks.vision.HandLandmarker (IMAGE mode)
+_hl_init_done = False  # True after first init attempt (prevents retry loops)
 
 
 def _get_hand_landmarker():
-    """Lazy-load HandLandmarker (downloads model on first call)."""
-    global _hl_detector
-    if _hl_detector is not None:
-        return _hl_detector
+    """Lazy-load HandLandmarker (downloads model on first call, no retries)."""
+    global _hl_detector, _hl_init_done
+    if _hl_init_done:
+        return _hl_detector   # None if init failed — don't retry every frame
+    _hl_init_done = True      # mark as attempted regardless of outcome
+
     model_path = _download(_HAND_MODEL)
     if model_path is None:
         return None

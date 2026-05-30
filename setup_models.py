@@ -38,6 +38,11 @@ MODELS = {
         'vision/body_analysis/emotion_ferplus/model/emotion-ferplus-8.onnx',
         10_000_000, 'Модель распознавания эмоций FER+ (~33 МБ)',
     ),
+    'hand_landmarker.task': (
+        'https://storage.googleapis.com/mediapipe-models/hand_landmarker/'
+        'hand_landmarker/float16/latest/hand_landmarker.task',
+        5_000_000, 'MediaPipe HandLandmarker float16 (~7.8 МБ)',
+    ),
 }
 
 MANUAL_URLS = """
