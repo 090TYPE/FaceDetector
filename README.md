@@ -8,6 +8,7 @@
 ![OpenCV](https://img.shields.io/badge/OpenCV-4.13-green?logo=opencv)
 ![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10-orange)
 ![License](https://img.shields.io/badge/License-MIT-lightgrey)
+[![CI](https://github.com/090TYPE/FaceDetector/actions/workflows/ci.yml/badge.svg)](https://github.com/090TYPE/FaceDetector/actions/workflows/ci.yml)
 
 ---
 
