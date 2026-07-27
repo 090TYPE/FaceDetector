@@ -30,7 +30,6 @@ class NumpyJSONProvider(DefaultJSONProvider):
             return obj.tolist()
         return super().default(obj)
 
-
 app = Flask(__name__)
 app.json_provider_class = NumpyJSONProvider
 app.json = NumpyJSONProvider(app)
